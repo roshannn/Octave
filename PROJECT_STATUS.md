@@ -38,6 +38,17 @@ In the two-minute run, two simulated sender clocks ran at +500 and −500 ppm. T
 
 These were manual device tests, separate from CTest and the offline benchmark. They establish callback delivery and timing, not whether switches sounded seamless. Independent physical sender clocks, speech intelligibility, and microphone-to-speaker latency remain unverified.
 
+### Continuous speech with packet reordering
+
+Two 30-second runs used the same eight LibriSpeech readers and the same external CPU load: eight workers averaged 7.97 busy cores on an 18-logical-CPU Mac. In the reordered trace, each stream held one 20 ms packet out of every ten and delivered it immediately after its successor, still before its playout deadline.
+
+| Delivery | Packet inversions | Device callbacks | Worst callback | Deadline overruns | Timestamp gaps | Rejected packets |
+|---|---:|---:|---:|---:|---:|---:|
+| Ordered control | 0 | 2,813 | 0.527 ms | 0 | 0 | 0 |
+| Reordered | 1,200 | 2,813 | 0.503 ms | 0 | 0 | 0 |
+
+Both runs delivered 1,440,256 samples. The mixed PCM checksum over the first 29 seconds was `8493972606098354529` in both runs. This checks the output under one deterministic reorder pattern; it does not cover packets arriving after playout or assess acoustic quality.
+
 ## Local routing benchmark
 
 The [grid router](grid_router.hpp) indexes active speakers each tick and queries nine neighboring cells per listener. The [benchmark](router_bench.cpp) compared all eight ordered slots for 2,000 listeners, with 400 simultaneous speakers, for 100 ticks per layout. Zero mismatches. Tick times include index maintenance and all listener queries, not simulation or transport.
@@ -57,7 +68,7 @@ build/router-release/router_bench 100 5 hotspot
 ## What remains, in recommended order
 
 1. **Confirm the deployment budget.** The 5 ms threshold is provisional. Repeat the release benchmark on target hardware, including an all-active, single-cell hotspot.
-2. **Extend device and speech-quality testing.** Run continuous speech on deployment hardware with packet reordering and concurrent load; repeat the drift-and-switch trace with independent sender devices. Listen through loss and recovery, measure end-to-end latency and device-reported underruns, and check callback timing under contention. The existing allocation/lock audit covers monitored APIs in the receiver, not the full device stack.
+2. **Extend device and speech-quality testing.** Repeat the loaded speech test on deployment hardware with deeper reordering and packets arriving after playout; repeat the drift-and-switch trace with independent sender devices. Listen through loss and recovery, measure end-to-end latency and device-reported underruns, and check callback timing under contention. The existing allocation/lock audit covers monitored APIs in the receiver, not the full device stack.
 3. **Integrate a live multiplayer path.** Connect microphone capture, Opus transport, server movement and activity updates, per-listener routing, and client playback. Map independent sender timestamp origins to each receiver’s timeline; test joins, leaves, stream restarts, and route changes on separate devices. Verify that reassigned slots never play a previous speaker’s buffered audio.
 4. **Add acoustic echo cancellation before Opus encoding.** Use local playback as the reference; test loudspeaker echo and simultaneous local and remote speech.
 5. **Add microphone voice isolation before Opus encoding.** Test intended-speaker intelligibility against background noise and competing voices; compare suppression, speech distortion, and added latency with isolation disabled.

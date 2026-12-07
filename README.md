@@ -44,6 +44,17 @@ build/native/device_playback /path/to/clips drift-switch
 
 The measured run completed **11 speaker switches** and **11,250 device callbacks** with no deadline misses. The worst callback took **0.523 ms**, and the receiver’s final estimates matched the simulated sender clocks at **+500 and −500 ppm**. The test did not assess whether the transitions sounded seamless.
 
+### Packet reordering under CPU load
+
+With eight LibriSpeech readers and eight background CPU workers, **1,200 packet inversions** produced the same mixed PCM checksum as ordered delivery over the first 29 seconds. Neither 30-second run missed a device callback deadline. The reordered packets arrived one position late, but still before playout; this was not a test of packet loss or audible quality.
+
+To compare the two modes, use the same directory of eight clips (`0.raw` through `7.raw`, each at least 30 seconds in the PCM format above). Run both under the same external CPU load; the harness does not start load workers. Compare `checksum_29s` between runs and check `inversions` (0 ordered, 1,200 reordered).
+
+```sh
+build/native/device_playback /path/to/sentences sentence-ordered
+build/native/device_playback /path/to/sentences sentence-reorder
+```
+
 ## Run the browser tester
 
 The native build generates the Opus packet fixture and copies the page to `build/native/tester`. To add the receiver module, activate Emscripten and supply a verified libopus **source tree**, not just the installed headers. From the repository root:
