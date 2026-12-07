@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"Opus listening field","runtimeExecutable":"python3","runtimeArgs":["-m","http.server","8723","--bind","127.0.0.1","--directory","build/tester"],"port":8723}]}

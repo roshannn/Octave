@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Octave | Listening field</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#e1e9f1;color:#1f3146;font:17px/1.5 system-ui}main{max-width:840px;margin:auto;padding:5vh 5vw}h1{font:500 clamp(2.2rem,6vw,4rem)/1 Georgia;margin:0}header{display:flex;align-items:center;justify-content:space-between;gap:1em}button{font:inherit;color:inherit;cursor:pointer}#power{padding:.55em .95em;border:0;background:#293e59;color:white;border-radius:6px}#field{width:min(65vh,85vw);aspect-ratio:1;margin:3vh auto;position:relative;border-radius:50%;background:repeating-radial-gradient(circle,#cad9e5 0 calc(12.5% - 1px),#96adc1 12.5%);border:2px solid #738ba3;touch-action:none}#field>*{position:absolute;transform:translate(-50%,-50%)}strong{top:50%;left:50%;background:#263c56;color:white;border-radius:50%;padding:.7em}.source{border:2px solid white;border-radius:50%;width:42px;height:42px;background:#774773;color:white;font-weight:bold;cursor:grab}.source:active{cursor:grabbing}button:focus-visible{outline:3px solid #14599c;outline-offset:3px}footer{text-align:center}output{display:block;font-weight:600}</style>
+<main><header><h1>Listening field</h1><button id="power">Enable audio</button></header><p>Drag a tone around you. Bring it closer to hear it louder. Use headphones for direction.</p><div id="field"><strong>You</strong></div><footer><button id="loss" disabled>Drop 3 packets from A</button><button id="jitter" disabled>Add jitter to A</button><label>Source A clock <select id="skew"><option value="0">Matched</option><option value="500">Fast (+500 ppm)</option><option value="-500">Slow (−500 ppm)</option></select></label><p id="latency"></p><output id="status" aria-live="polite">Audio off</output>Three Opus sources · 48 kHz mono<br>Tab to a source and use arrow keys to move it.</footer></main>
+<script type="module">
+const field=document.querySelector('#field'), power=document.querySelector('#power'), status=document.querySelector('#status');
+const positions=[[-.55,-.35],[.55,-.25],[.15,.65]];let ctx,nodes=[];
+function move(i,x,y){const d=Math.max(1,Math.hypot(x,y)/.94);positions[i]=[x/=d,y/=d];const b=field.querySelectorAll('button')[i];b.style.left=`${50+50*x}%`;b.style.top=`${50+50*y}%`;if(nodes[i]){const p=nodes[i];p.positionX.setTargetAtTime(10*x,ctx.currentTime,.02);p.positionZ.setTargetAtTime(10*y,ctx.currentTime,.02);}}
+positions.forEach(([x,y],i)=>{const b=document.createElement('button');b.className='source';b.textContent='ABC'[i];b.setAttribute('aria-label','Move source '+b.textContent);field.append(b);move(i,x,y);function drag(e){const r=field.getBoundingClientRect();move(i,2*(e.clientX-r.left)/r.width-1,2*(e.clientY-r.top)/r.height-1)}b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);drag(e)};b.onpointermove=e=>{if(b.hasPointerCapture(e.pointerId))drag(e)};b.onkeydown=e=>{const delta={ArrowLeft:[-.05,0],ArrowRight:[.05,0],ArrowUp:[0,-.05],ArrowDown:[0,.05]}[e.key];if(delta){e.preventDefault();move(i,positions[i][0]+delta[0],positions[i][1]+delta[1])}}});
+async function load(){const response=await fetch('sources.opkt');if(!response.ok)throw Error('Rebuild the Opus fixtures.');const data=new Uint8Array(await response.arrayBuffer());if(String.fromCharCode(...data.slice(0,4))!=='OPK1')throw Error('Invalid packet fixture.');let pos=4;const streams=[[],[],[]];for(let n=0;pos<data.length;n++){const len=data[pos]|data[pos+1]<<8;pos+=2;if(!len||pos+len>data.length)throw Error('Invalid packet length.');streams[n%3].push(data.subarray(pos,pos+len));pos+=len;}return streams;}
+import {startPlayback} from './live-playback.js';
+let playback;
+const skew=document.querySelector('#skew');skew.onchange=()=>playback?.setSkew(Number(skew.value));
+const loss=document.querySelector('#loss');
+const jitter=document.querySelector('#jitter'),latency=document.querySelector('#latency');
+jitter.onclick=()=>playback?.jitter();
+loss.onclick=()=>playback?.drop();
+power.onclick=async()=>{
+    power.disabled=true;
+    try {
+        if(ctx){loss.disabled=jitter.disabled=true;latency.textContent='';playback.stop();playback=null;await ctx.close();ctx=null;nodes=[];status.textContent='Audio off';power.textContent='Enable audio';return;}
+        ctx=new AudioContext();await ctx.resume();const streams=await load();
+        streams.forEach((stream,i)=>{const p=ctx.createPanner();p.panningModel='HRTF';p.refDistance=1;p.rolloffFactor=.55;p.connect(ctx.destination);nodes.push(p);move(i,...positions[i]);});
+        playback=await startPlayback(ctx,streams,nodes,message=>{status.textContent=message;},(ms,ppm)=>{latency.textContent='Receiver delay and estimated skew: '+ms.map((v,i)=>`${'ABC'[i]} ${v} ms (${ppm[i]} ppm)`).join(' / ');});
+        playback.setSkew(Number(skew.value));
+        status.textContent='Playing through the C++ receiver';power.textContent='Stop audio';loss.disabled=jitter.disabled=false;
+    }catch(e){if(ctx)await ctx.close();ctx=null;nodes=[];status.textContent=e.message;}finally{power.disabled=false;}
+};
+</script></html>
