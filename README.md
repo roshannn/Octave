@@ -36,6 +36,14 @@ build/native/device_playback /path/to/clips clean
 build/native/device_playback /path/to/clips impaired
 ```
 
+For the two-minute `drift-switch` test, add a ninth speaker’s clip as `8.raw` in the same format. Eight voices remain active while the eighth slot alternates between two speakers every 10 seconds.
+
+```sh
+build/native/device_playback /path/to/clips drift-switch
+```
+
+The measured run completed **11 speaker switches** and **11,250 device callbacks** with no deadline misses. The worst callback took **0.523 ms**, and the receiver’s final estimates matched the simulated sender clocks at **+500 and −500 ppm**. The test did not assess whether the transitions sounded seamless.
+
 ## Run the browser tester
 
 The native build generates the Opus packet fixture and copies the page to `build/native/tester`. To add the receiver module, activate Emscripten and supply a verified libopus **source tree**, not just the installed headers. From the repository root:

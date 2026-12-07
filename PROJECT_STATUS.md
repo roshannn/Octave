@@ -26,14 +26,17 @@ The native Release [benchmark](receiver_bench.cpp) timed one `Receiver::render` 
 
 ## Core Audio device playback
 
-The [macOS playback harness](device_playback.cpp) bound the HAL output unit to the default output device (MacBook Pro speakers). It looped one recorded word from each of eight distinct *Mini Speech Commands* speakers, encoded with Opus before playback. The receiver produced 480-frame blocks (10 ms); the device requested 512 frames at 48 kHz (10.67 ms). The table measures the **device callback**, not just `Receiver::render`.
+The [macOS playback harness](device_playback.cpp) bound the HAL output unit to the default output device (MacBook Pro speakers). It looped Opus-encoded words from *Mini Speech Commands*, mixing eight recorded voices at a time. The receiver produced 480-frame blocks (10 ms); the device requested 512 frames at 48 kHz (10.67 ms). The table measures the **device callback**, not just `Receiver::render`.
 
-| 10-second trace | Completed callbacks | Output samples | Worst callback | Deadline overruns | Timestamp gaps | Rejected packets |
+| Trace (duration) | Completed callbacks | Output samples | Worst callback | Deadline overruns | Timestamp gaps | Rejected packets |
 |---|---:|---:|---:|---:|---:|---:|
-| Clean | 938 | 480,256 | 0.499 ms | 0 | 0 | 0 |
-| Burst loss on one speaker, delayed packets on another | 938 | 480,256 | 0.506 ms | 0 | 0 | 0 |
+| Clean (10 s) | 938 | 480,256 | 0.499 ms | 0 | 0 | 0 |
+| Burst loss and delayed packets on separate speakers (10 s) | 938 | 480,256 | 0.506 ms | 0 | 0 | 0 |
+| Clock drift and speaker switches (120 s) | 11,250 | 5,760,000 | 0.523 ms | 0 | 0 | 0 |
 
-Both runs delivered nonzero PCM. These were manual device tests, separate from CTest and the offline benchmark. They did not measure acoustic output, speech intelligibility, or microphone-to-speaker latency.
+In the two-minute run, two simulated sender clocks ran at +500 and −500 ppm. The receiver’s final estimates were +500 and −500 ppm, respectively. Seven slots kept their speakers; the eighth alternated between two recorded speakers every 10 seconds, for 11 replacements. Of the 5,760,000 output samples, 5,576,612 were nonzero.
+
+These were manual device tests, separate from CTest and the offline benchmark. They establish callback delivery and timing, not whether switches sounded seamless. Independent physical sender clocks, speech intelligibility, and microphone-to-speaker latency remain unverified.
 
 ## Local routing benchmark
 
@@ -54,7 +57,7 @@ build/router-release/router_bench 100 5 hotspot
 ## What remains, in recommended order
 
 1. **Confirm the deployment budget.** The 5 ms threshold is provisional. Repeat the release benchmark on target hardware, including an all-active, single-cell hotspot.
-2. **Extend device and speech-quality testing.** Run longer speech traces on deployment hardware with reordering, clock drift, and speaker churn. Listen through loss and recovery, measure end-to-end latency and device-reported underruns, and check callback timing under contention. The existing allocation/lock audit covers monitored APIs in the receiver, not the full device stack.
+2. **Extend device and speech-quality testing.** Run continuous speech on deployment hardware with packet reordering and concurrent load; repeat the drift-and-switch trace with independent sender devices. Listen through loss and recovery, measure end-to-end latency and device-reported underruns, and check callback timing under contention. The existing allocation/lock audit covers monitored APIs in the receiver, not the full device stack.
 3. **Integrate a live multiplayer path.** Connect microphone capture, Opus transport, server movement and activity updates, per-listener routing, and client playback. Map independent sender timestamp origins to each receiver’s timeline; test joins, leaves, stream restarts, and route changes on separate devices. Verify that reassigned slots never play a previous speaker’s buffered audio.
 4. **Add acoustic echo cancellation before Opus encoding.** Use local playback as the reference; test loudspeaker echo and simultaneous local and remote speech.
 5. **Add microphone voice isolation before Opus encoding.** Test intended-speaker intelligibility against background noise and competing voices; compare suppression, speech distortion, and added latency with isolation disabled.
