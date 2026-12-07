@@ -11,7 +11,10 @@ using namespace voice;
 using Clock=std::chrono::steady_clock;
 struct Playback {
     Receiver receiver;
-    std::array<std::array<Packet,50>,9> clips;
+    std::array<std::vector<Packet>,9> clips;
+    bool sentences=false,reorder=false;
+    int inversions=0;
+    uint64_t checksum=14695981039346656037ULL;
     std::array<int,8> next{};
     bool driftSwitch=false;
     int switches=0;
@@ -48,6 +51,14 @@ static OSStatus output(void* ref,AudioUnitRenderActionFlags*,const AudioTimeStam
                     }
                 }
             }else if(p.rendered%packet_size==0) for(int s=0;s<8;++s){
+                if(p.sentences){
+                    if(n>=1500) continue;
+                    auto send=[&](int sequence){auto packet=p.clips[s][sequence];packet.arrival=p.rendered;if(!p.receiver.push(packet)) ++p.rejects;};
+                    if(p.reorder && n%10==2) continue;
+                    send(n);
+                    if(p.reorder && n%10==3){send(n-1);++p.inversions;}
+                    continue;
+                }
                 int source=n;
                 if(p.impaired && s==0 && n%200>=60 && n%200<63) continue;
                 if(p.impaired && s==1 && n%200>=80 && n%200<120){
@@ -61,6 +72,7 @@ static OSStatus output(void* ref,AudioUnitRenderActionFlags*,const AudioTimeStam
             p.receiver.render(p.rendered,p.picks,p.pcm); p.rendered+=block;p.offset=0;
         }
         dst[i]=p.pcm[p.offset++]; p.audible+=(dst[i]!=0);
+        if(p.sentences && p.played+i<29*48000) p.checksum=(p.checksum^uint16_t(dst[i]))*1099511628211ULL;
     }
     p.played+=frames; ++p.callbacks;p.minFrames=std::min(p.minFrames,int(frames));p.maxFrames=std::max(p.maxFrames,int(frames));
     double ms=std::chrono::duration<double,std::milli>(Clock::now()-begin).count();p.worstMs=std::max(ms,p.worstMs);p.overruns+=(ms>frames/48.0);
@@ -68,14 +80,17 @@ static OSStatus output(void* ref,AudioUnitRenderActionFlags*,const AudioTimeStam
 }
 static void check(OSStatus status){if(status!=noErr) throw std::runtime_error("Core Audio OSStatus "+std::to_string(status));}
 int main(int argc,char** argv){
-    if(argc!=3 || (std::string(argv[2])!="clean" && std::string(argv[2])!="impaired" && std::string(argv[2])!="drift-switch")){std::cerr<<"usage: device_playback fixture_dir clean|impaired|drift-switch\n";return 2;}
-    Playback p;p.impaired=std::string(argv[2])=="impaired";p.driftSwitch=std::string(argv[2])=="drift-switch";
-    const int duration=p.driftSwitch?120:10;
+    std::string mode=argc==3?argv[2]:"";
+    Playback p;p.impaired=mode=="impaired";p.driftSwitch=mode=="drift-switch";
+    p.reorder=mode=="sentence-reorder";p.sentences=p.reorder || mode=="sentence-ordered";
+    if(!p.impaired && !p.driftSwitch && !p.sentences && mode!="clean"){std::cerr<<"usage: device_playback fixture_dir clean|impaired|drift-switch|sentence-ordered|sentence-reorder\n";return 2;}
+    const int duration=p.driftSwitch?120:p.sentences?30:10;
+    const int clipSeconds=p.sentences?30:1;
     for(int s=0;s<(p.driftSwitch?9:8);++s){
-        std::array<int16_t,16000> raw;std::ifstream in(std::string(argv[1])+"/"+std::to_string(s)+".raw",std::ios::binary);
-        if(!in.read(reinterpret_cast<char*>(raw.data()),sizeof(raw))) throw std::runtime_error("expected one second of mono 16 kHz s16le PCM per speaker");
-        Encoder encoder;
-        for(int n=0;n<50;++n){Frame frame;for(int i=0;i<packet_size;++i){int j=(n*packet_size+i+1200*s)%48000;int a=raw[j/3],b=raw[(j/3+1)%16000];frame[i]=(a*(3-j%3)+b*(j%3))/96;}
+        std::vector<int16_t> raw(16000*clipSeconds);std::ifstream in(std::string(argv[1])+"/"+std::to_string(s)+".raw",std::ios::binary);
+        if(!in.read(reinterpret_cast<char*>(raw.data()),raw.size()*sizeof(int16_t))) throw std::runtime_error("insufficient mono 16 kHz s16le PCM");
+        Encoder encoder;p.clips[s].resize(50*clipSeconds);
+        for(int n=0;n<50*clipSeconds;++n){Frame frame;for(int i=0;i<packet_size;++i){int j=(n*packet_size+i+(p.sentences?0:1200*s))%(48000*clipSeconds);int a=raw[j/3],b=raw[(j/3+1)%raw.size()];frame[i]=(a*(3-j%3)+b*(j%3))/96;}
             p.clips[s][n]=encoder.encode(s,n*packet_size,frame);
         }
     }
@@ -101,6 +116,10 @@ int main(int argc,char** argv){
         int fast=p.receiver.drift_ppm(0),slow=p.receiver.drift_ppm(1);
         std::cout<<"switches="<<p.switches<<" fast_ppm="<<fast<<" slow_ppm="<<slow<<'\n';
         if(p.switches<11 || std::abs(fast-500)>30 || std::abs(slow+500)>30) return 1;
+    }
+    if(p.sentences){
+        std::cout<<"inversions="<<p.inversions<<" checksum_29s="<<p.checksum<<'\n';
+        if(p.inversions!=(p.reorder?1200:0)) return 1;
     }
     return p.played<(duration-1)*48000 || !p.audible || p.overruns || p.gaps || p.rejects;
 }
