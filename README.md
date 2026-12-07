@@ -25,6 +25,17 @@ build/native/router_bench 100 5 hotspot
 - **Router:** [grid_router.hpp](grid_router.hpp) selects up to eight speakers per listener by priority and distance, with a preference for retaining speakers and a stable ID tie-break. The benchmark compares each ordered result against a brute-force reference.
 - **Listening field:** [index.html](index.html) lets you drag synthetic sources around the listener and inject impairments. It uses a WebAssembly receiver per source and Web Audio for positioning; it is not the eight-speaker timing benchmark.
 
+## Recorded speech on macOS
+
+The [Core Audio playback test](device_playback.cpp) mixed eight recorded voices through the MacBook Pro’s built-in output. In two 10-second runs, the worst callback took **0.499 ms** with clean packets and **0.506 ms** with burst loss and delayed packets. Neither exceeded the device’s 10.67 ms callback period. This verifies delivery to the output callback, not how the mix sounded. See the [device measurements](PROJECT_STATUS.md#core-audio-device-playback) for counts and limits.
+
+To repeat the test after the native build, supply eight one-second speech clips named `0.raw` through `7.raw` in one directory (16 kHz, mono, signed 16-bit little-endian PCM without headers). The recordings are not included in the repository.
+
+```sh
+build/native/device_playback /path/to/clips clean
+build/native/device_playback /path/to/clips impaired
+```
+
 ## Run the browser tester
 
 The native build generates the Opus packet fixture and copies the page to `build/native/tester`. To add the receiver module, activate Emscripten and supply a verified libopus **source tree**, not just the installed headers. From the repository root:

@@ -1,6 +1,6 @@
 # Proximity voice project status
 
-**As of 2026-12-07:** The C++ receive engine and interactive listening field work with simulated Opus streams. The native spatial router matches the reference on sparse and crowded 2,000-player traces. Live multiplayer transport and real-device speech quality remain unverified.
+**As of 2026-12-08:** The C++ receiver delivered eight recorded speech streams to a real macOS output callback in clean and impaired runs. The browser listening field uses simulated Opus streams, and the native router matches the reference on 2,000-player traces. Live multiplayer transport and acoustic quality remain unverified.
 
 ## What works today
 
@@ -24,6 +24,17 @@ Implementation entry points: [receiver and reference router](voice.hpp), [clock 
 
 The native Release [benchmark](receiver_bench.cpp) timed one `Receiver::render` mixing eight synthetic Opus tone streams. Each trace covered 120 simulated seconds (12,000 callbacks). Clean playback: p99 0.123 ms, worst 0.185 ms. With 80 ms jitter, burst loss, ±500 ppm drift and speaker switches: p99 0.121 ms, worst 0.239 ms. Neither trace exceeded 10 ms. Run `build/router-release/receiver_bench` to repeat. This offline timing excludes packet preparation and enqueue, audio-device scheduling, and concurrent producer contention; it does not validate speech quality or instrument allocations or locks.
 
+## Core Audio device playback
+
+The [macOS playback harness](device_playback.cpp) bound the HAL output unit to the default output device (MacBook Pro speakers). It looped one recorded word from each of eight distinct *Mini Speech Commands* speakers, encoded with Opus before playback. The receiver produced 480-frame blocks (10 ms); the device requested 512 frames at 48 kHz (10.67 ms). The table measures the **device callback**, not just `Receiver::render`.
+
+| 10-second trace | Completed callbacks | Output samples | Worst callback | Deadline overruns | Timestamp gaps | Rejected packets |
+|---|---:|---:|---:|---:|---:|---:|
+| Clean | 938 | 480,256 | 0.499 ms | 0 | 0 | 0 |
+| Burst loss on one speaker, delayed packets on another | 938 | 480,256 | 0.506 ms | 0 | 0 | 0 |
+
+Both runs delivered nonzero PCM. These were manual device tests, separate from CTest and the offline benchmark. They did not measure acoustic output, speech intelligibility, or microphone-to-speaker latency.
+
 ## Local routing benchmark
 
 The [grid router](grid_router.hpp) indexes active speakers each tick and queries nine neighboring cells per listener. The [benchmark](router_bench.cpp) compared all eight ordered slots for 2,000 listeners, with 400 simultaneous speakers, for 100 ticks per layout. Zero mismatches. Tick times include index maintenance and all listener queries, not simulation or transport.
@@ -43,7 +54,7 @@ build/router-release/router_bench 100 5 hotspot
 ## What remains, in recommended order
 
 1. **Confirm the deployment budget.** The 5 ms threshold is provisional. Repeat the release benchmark on target hardware, including an all-active, single-cell hotspot.
-2. **Validate receiver quality and real-time behavior.** Use recorded speech and mixed impairment traces, including reorder, burst loss, drift, and speaker churn. Listen through transitions, measure end-to-end latency, instrument callback allocations and locks, and measure callback timing and underruns on an actual audio device with eight active speakers. Treat the browser scheduler separately from the C++ render path.
+2. **Extend device and speech-quality testing.** Run longer speech traces on deployment hardware with reordering, clock drift, and speaker churn. Listen through loss and recovery, measure end-to-end latency and device-reported underruns, and check callback timing under contention. The existing allocation/lock audit covers monitored APIs in the receiver, not the full device stack.
 3. **Integrate a live multiplayer path.** Connect microphone capture, Opus transport, server movement and activity updates, per-listener routing, and client playback. Map independent sender timestamp origins to each receiver’s timeline; test joins, leaves, stream restarts, and route changes on separate devices. Verify that reassigned slots never play a previous speaker’s buffered audio.
 4. **Add acoustic echo cancellation before Opus encoding.** Use local playback as the reference; test loudspeaker echo and simultaneous local and remote speech.
 5. **Add microphone voice isolation before Opus encoding.** Test intended-speaker intelligibility against background noise and competing voices; compare suppression, speech distortion, and added latency with isolation disabled.
